@@ -1,0 +1,26 @@
+# Secrets and local credentials
+client_secret*.json
+.env
+.env.*
+
+# Local sessions and private notes
+sessions/*.md
+DZIENNIK-PRACY.md
+
+# Python cache / virtualenvs
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# macOS / editor noise
+.DS_Store
+
+# Downloaded or generated models and audio artifacts
+models/piper/
+*.wav
+*.mp3
+
+# Local temp files
+tmp/

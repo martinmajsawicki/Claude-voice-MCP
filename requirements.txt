@@ -1,0 +1,9 @@
+# Core runtime for the MCP-based voice assistant
+fastmcp
+mlx-whisper
+numpy
+onnxruntime
+sounddevice
+
+# Optional local TTS backend for the legacy/custom pipeline
+piper-tts

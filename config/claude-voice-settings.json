@@ -1,0 +1,10 @@
+{
+  "_comment": "Przykladowa konfiguracja Claude Code dla voice assistant (PL)",
+  "_usage": "Skopiuj potrzebne ustawienia do ~/.claude/settings.json",
+
+  "language": "pl",
+  "voiceEnabled": true,
+
+  "_note_voice": "Po wlaczeniu /voice przytrzymaj Space i mow po polsku",
+  "_note_language": "Ustawienie 'pl' wlacza polska transkrypcje w /voice i polskie odpowiedzi Claude"
+}

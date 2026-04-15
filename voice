@@ -1,0 +1,232 @@
+#!/bin/bash
+# voice — uruchom glosowa sesje Claude Code z MCP voice
+#
+# Uzycie:
+#   voice                      (domyslne: whisper-large-v3-turbo, model Claude domyslny)
+#   voice --fast               (whisper-small, szybszy STT)
+#   voice --haiku              (Claude Haiku — najszybszy model)
+#   voice --opus               (Claude Opus — najlepszy model)
+#   voice --fast --haiku       (kombinacja: szybkie STT + szybki Claude)
+#   voice --stop               (zatrzymaj recorder w tle)
+#   voice --restart            (zatrzymaj i uruchom ponownie recorder)
+#   voice --status             (stan wszystkich komponentow)
+#   voice --sessions           (pokaz zapisane sesje)
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || readlink "$0" 2>/dev/null || echo "$0")")" && pwd)"
+SYSTEM_PROMPT="$(cat "$SCRIPT_DIR/config/voice-system-prompt.txt")"
+RECORDER="$SCRIPT_DIR/scripts/voice-recorder.py"
+SOCKET="/tmp/voice-mcp.sock"
+PIDFILE="/tmp/voice-recorder.pid"
+WATCHDOG_PIDFILE="/tmp/voice-watchdog.pid"
+SESSIONS_DIR="$SCRIPT_DIR/sessions"
+CLAUDE_MODEL_FLAG=""
+
+stop_recorder() {
+    # Stop watchdog first
+    if [ -f "$WATCHDOG_PIDFILE" ]; then
+        WPID=$(cat "$WATCHDOG_PIDFILE")
+        kill "$WPID" 2>/dev/null
+        rm -f "$WATCHDOG_PIDFILE"
+    fi
+    # Stop recorder
+    if [ -f "$PIDFILE" ]; then
+        PID=$(cat "$PIDFILE")
+        if kill -0 "$PID" 2>/dev/null; then
+            kill "$PID" 2>/dev/null
+        fi
+        rm -f "$PIDFILE"
+    fi
+    rm -f "$SOCKET"
+}
+
+start_recorder() {
+    # Generate session token for socket auth
+    export VOICE_SESSION_TOKEN
+    VOICE_SESSION_TOKEN=$(python3 -c "import secrets; print(secrets.token_hex(16))")
+
+    python3 "$RECORDER" &
+    RECORDER_PID=$!
+    echo "$RECORDER_PID" > "$PIDFILE"
+
+    # Wait for socket to appear
+    for i in $(seq 1 20); do
+        if [ -S "$SOCKET" ]; then
+            return 0
+        fi
+        sleep 0.25
+    done
+    return 1
+}
+
+watchdog() {
+    # Watchdog runs in Terminal.app context — can restart recorder with mic access
+    while true; do
+        sleep 3
+        # Check if we should still run (parent session alive)
+        if [ ! -f "$PIDFILE" ]; then
+            exit 0
+        fi
+        # Check if recorder socket is gone
+        if [ ! -S "$SOCKET" ]; then
+            echo "  [watchdog] Recorder went away, restarting..." >&2
+            python3 "$RECORDER" &
+            NEW_PID=$!
+            echo "$NEW_PID" > "$PIDFILE"
+            sleep 1
+        fi
+    done
+}
+
+show_status() {
+    echo ""
+    echo "  Voice Assistant — Status"
+    echo "  ─────────────────────────────────────"
+
+    # Socket
+    if [ -S "$SOCKET" ]; then
+        echo "  Socket:    OK  ($SOCKET)"
+    else
+        echo "  Socket:    MISSING — recorder not running"
+    fi
+
+    # Recorder PID
+    if [ -f "$PIDFILE" ]; then
+        PID=$(cat "$PIDFILE")
+        if kill -0 "$PID" 2>/dev/null; then
+            echo "  Recorder:  PID $PID — running"
+        else
+            echo "  Recorder:  PID $PID — dead (stale pidfile)"
+        fi
+    else
+        echo "  Recorder:  not started"
+    fi
+
+    # Auth token
+    if [ -n "$VOICE_SESSION_TOKEN" ]; then
+        echo "  Auth:      token active"
+    else
+        echo "  Auth:      no token (dev mode)"
+    fi
+
+    # Whisper model
+    MODEL="${WHISPER_MODEL:-mlx-community/whisper-large-v3-turbo}"
+    echo "  Whisper:   $MODEL"
+
+    # MCP server
+    if claude mcp list 2>/dev/null | grep -q "voice-mcp"; then
+        echo "  MCP:       voice-mcp registered"
+    else
+        echo "  MCP:       voice-mcp NOT registered"
+        echo "             Run: claude mcp add --scope user voice-mcp -- python3 $SCRIPT_DIR/scripts/voice-mcp.py"
+    fi
+
+    echo ""
+}
+
+# Parse all flags
+STOP_ONLY=false
+RESTART_ONLY=false
+
+for arg in "$@"; do
+    case "$arg" in
+        --fast)
+            export WHISPER_MODEL="mlx-community/whisper-small-mlx"
+            echo "  STT: whisper-small (szybki)"
+            ;;
+        --haiku)
+            CLAUDE_MODEL_FLAG="--model claude-haiku-4-5"
+            echo "  Claude: Haiku (szybki)"
+            ;;
+        --opus)
+            CLAUDE_MODEL_FLAG="--model claude-opus-4-5"
+            echo "  Claude: Opus (najlepszy)"
+            ;;
+        --stop)
+            STOP_ONLY=true
+            ;;
+        --restart)
+            RESTART_ONLY=true
+            ;;
+        --status)
+            show_status
+            exit 0
+            ;;
+        --sessions)
+            if [ -d "$SESSIONS_DIR" ]; then
+                echo ""
+                echo "  Zapisane sesje:"
+                ls -1t "$SESSIONS_DIR"/*.md 2>/dev/null | while read -r f; do
+                    echo "    $(basename "$f" .md)"
+                done
+                echo ""
+            else
+                echo "  Brak zapisanych sesji."
+            fi
+            exit 0
+            ;;
+        *)
+            echo "  Nieznana flaga: $arg"
+            echo "  Uzycie: voice [--fast] [--haiku|--opus] [--stop] [--restart] [--status] [--sessions]"
+            exit 1
+            ;;
+    esac
+done
+
+if $STOP_ONLY; then
+    stop_recorder
+    echo "  Recorder stopped."
+    exit 0
+fi
+
+if $RESTART_ONLY; then
+    stop_recorder
+    echo "  Restarting recorder..."
+    if start_recorder; then
+        echo "  Recorder restarted (PID $(cat "$PIDFILE"))."
+    else
+        echo "  ERROR: Recorder nie uruchomil sie."
+        exit 1
+    fi
+    exit 0
+fi
+
+# --- Main session start ---
+
+# Cleanup previous recorder if any
+stop_recorder
+
+echo ""
+echo "  Uruchamiam Voice Assistant..."
+
+if ! start_recorder; then
+    echo "  ERROR: Recorder nie uruchomil sie."
+    exit 1
+fi
+
+echo "  Recorder: PID $(cat "$PIDFILE") — OK"
+echo "  Auth:     token aktywny"
+echo ""
+
+# Start watchdog (runs in Terminal.app context = has mic permissions for restarts)
+watchdog &
+echo $! > "$WATCHDOG_PIDFILE"
+
+echo "  Wpisz: rozmawiajmy"
+echo "  Na koniec rozmowy powiedz: nazwij te sesje"
+echo "  Pomoc: voice --status"
+echo ""
+
+# Start Claude Code
+# shellcheck disable=SC2086
+claude $CLAUDE_MODEL_FLAG --append-system-prompt "$SYSTEM_PROMPT
+
+Archiwizacja sesji:
+- Kiedy Marcin powie 'nazwij te sesje' lub 'zapisz sesje' lub 'koniec rozmowy':
+  1. Wymysl 3 slowa-klucze opisujace temat rozmowy (po polsku, male litery)
+  2. Uzyj Write aby stworzyc plik w katalogu $SESSIONS_DIR/ o nazwie:
+     $(date +%Y-%m-%d)_slowo1-slowo2-slowo3.md
+  3. W pliku zapisz: date, temat, krotkie podsumowanie rozmowy (5-10 zdan)
+  4. Powiedz Marcinowi jak nazwales sesje"
+
+# Cleanup on exit
+stop_recorder
