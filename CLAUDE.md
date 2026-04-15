@@ -14,7 +14,7 @@ When helping with this repo, read these files first:
 1. `README.md` for the current architecture and usage
 2. `QUICKSTART.md` for setup and daily workflow
 3. `config/voice-system-prompt.txt` for the intended voice interaction style
-4. `docs/continuous-mode-design.md` for the design direction and non-goals
+4. `requirements.txt` for the runtime dependency list
 
 ## Important Constraints
 

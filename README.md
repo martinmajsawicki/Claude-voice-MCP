@@ -137,7 +137,6 @@ Claude-voice-MCP/
 ├── CLAUDE.md
 ├── requirements.txt
 ├── config/
-├── docs/
 ├── models/
 └── scripts/
 ```
@@ -275,7 +274,6 @@ Claude-voice-MCP/
 ├── CLAUDE.md
 ├── requirements.txt
 ├── config/
-├── docs/
 ├── models/
 └── scripts/
 ```
