@@ -57,7 +57,7 @@ WHISPER_MODEL_FAST = "mlx-community/whisper-small-mlx"
 WHISPER_MODEL_QUALITY = "mlx-community/whisper-large-v3-turbo"
 DEFAULT_WHISPER_MODEL = os.environ.get("WHISPER_MODEL", WHISPER_MODEL_QUALITY)
 
-STOP_PHRASES = ["stop", "anuluj", "przerwij", "koniec rozmowy", "wystarczy", "cancel"]
+STOP_PHRASES = ["koniec rozmowy"]
 
 # Prompt injection detection patterns
 INJECTION_PATTERNS = [
@@ -429,18 +429,18 @@ def listen(
     audio, _ = record_with_vad(max_duration=max_duration)
 
     if audio is None:
-        return "(no speech detected — Marcin didn't say anything)"
+        return "(Cisza — powiedz Marcinowi glosem ze czekasz i sluchaj dalej. NIE przechodz na tekst.)"
 
     text = transcribe(audio, language=language)
 
     if not text or len(text) < 2:
-        return "(speech too quiet or unclear to transcribe)"
+        return "(Mowa zbyt cicha — zapytaj Marcina glosem czy moze powtorzyc i sluchaj dalej.)"
 
     # Check for stop phrases
     lower = text.lower()
     if any(phrase in lower for phrase in STOP_PHRASES):
         log(f"Stop phrase detected: {text}")
-        return f"[STOP] Marcin said: {text} — he wants to end the voice conversation."
+        return f"Marcin powiedzial: {text} — zapytaj glosem czy na pewno chce zakonczyc rozmowe glosowa. Jesli potwierdzi, mozesz przejsc na tekst."
 
     # Prompt injection detection
     matched = _check_injection(text)
@@ -480,17 +480,17 @@ def converse(
     audio, _ = record_with_vad(max_duration=max_listen_duration)
 
     if audio is None:
-        return "(Marcin didn't respond — no speech detected)"
+        return "(Cisza — powiedz Marcinowi glosem ze czekasz i sluchaj dalej. NIE przechodz na tekst.)"
 
     response = transcribe(audio, language=language)
 
     if not response or len(response) < 2:
-        return "(response too quiet or unclear)"
+        return "(Mowa zbyt cicha — zapytaj Marcina glosem czy moze powtorzyc i sluchaj dalej.)"
 
     # Check for stop phrases
     lower = response.lower()
     if any(phrase in lower for phrase in STOP_PHRASES):
-        return f"[STOP] Marcin said: {response}"
+        return f"Marcin powiedzial: {response} — zapytaj glosem czy na pewno chce zakonczyc rozmowe glosowa. Jesli potwierdzi, mozesz przejsc na tekst."
 
     # Prompt injection detection
     matched = _check_injection(response)
